@@ -1,0 +1,49 @@
+name: build
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --release -p pomar-core
+      - run: cargo build --release -p pomar
+      - name: Ler a versão do Cargo.toml
+        id: info
+        shell: pwsh
+        run: |
+          $versao = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          "versao=$versao" >> $env:GITHUB_OUTPUT
+      - name: Preparar arquivos
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force saida | Out-Null
+          Copy-Item target/release/pomar.exe saida/pomar-windows-x64.exe
+          (Get-FileHash saida/pomar-windows-x64.exe -Algorithm SHA256).Hash.ToLower() + "  pomar-windows-x64.exe" | Out-File -Encoding ascii saida/SHA256SUMS.txt
+          Get-Content saida/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pomar-windows
+          path: saida/*
+          if-no-files-found: error
+      - name: Criar a release sozinha (se essa versão ainda não existe)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "${{ steps.info.outputs.versao }}"
+          gh release view "v$v" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "A release v$v já existe, nada a fazer."
+          } else {
+            gh release create "v$v" saida/pomar-windows-x64.exe saida/SHA256SUMS.txt --title "Pomar $v" --target "${{ github.sha }}" --generate-notes --prerelease
+          }
