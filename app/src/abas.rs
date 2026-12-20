@@ -91,6 +91,11 @@ impl PomarApp {
         ui.heading("Casa");
         ui.label(RichText::new("Tarefas que se repetem. Marque como feita e o app calcula quando vence de novo.").weak());
 
+        let t = today.to_string();
+        self.duas(ui, |s, ui| s.casa_esq(ui, &t), |s, ui| s.casa_dir(ui, &t));
+    }
+
+    fn casa_esq(&mut self, ui: &mut egui::Ui, today: &str) {
         let pend = casa::vencidas(&self.state, today).len();
         let feitas = casa::feitas_hoje(&self.state, today);
         let total = pend + feitas;
@@ -148,6 +153,9 @@ impl PomarApp {
             });
         });
 
+    }
+
+    fn casa_dir(&mut self, ui: &mut egui::Ui, today: &str) {
         let mk = |t: &pomar_core::Tarefa| Linha { id: t.id.clone(), nome: t.n.clone(), room: t.room.clone(), status: casa::status(t, today), every: t.every, vencida: t.dn != today && casa::dias_ate(t, today) <= 0, feita: t.dn == today };
         let (hoje, prox): (Vec<Linha>, Vec<Linha>) = {
             let (h, p) = casa::listas(&self.state, today, &self.cs_filtro);
@@ -256,6 +264,11 @@ impl PomarApp {
     // ---------------------------------------------------------------- Treino
     pub(crate) fn treino_tab(&mut self, ui: &mut egui::Ui, today: &str) {
         ui.heading("Treino");
+        let t = today.to_string();
+        self.duas(ui, |s, ui| s.treino_esq(ui, &t), |s, ui| s.plano_treino(ui, &t));
+    }
+
+    fn treino_esq(&mut self, ui: &mut egui::Ui, today: &str) {
         let (min, n) = treino::resumo_7dias(&self.state, today);
         Self::card(ui, |ui| {
             ui.label(RichText::new(format!("{} min", min.round() as i64)).size(26.0).strong());
@@ -301,12 +314,11 @@ impl PomarApp {
             ui.label(RichText::new(dica).weak());
         });
 
-        self.plano(ui, today);
+        self.plano_config(ui);
         self.treino_livre(ui, today);
     }
 
-    fn plano(&mut self, ui: &mut egui::Ui, today: &str) {
-        let hoje_sem = dates::weekday(dates::parse(today).unwrap_or(0));
+    fn plano_config(&mut self, ui: &mut egui::Ui) {
         treino::aplicar_modo(&mut self.state);
         let g = treino::academia(&self.state);
         let nv = treino::iniciante(&self.state);
@@ -389,6 +401,11 @@ impl PomarApp {
             treino::escolher_semana(&mut self.state, i);
             self.save();
         }
+    }
+
+    fn plano_treino(&mut self, ui: &mut egui::Ui, today: &str) {
+        let hoje_sem = dates::weekday(dates::parse(today).unwrap_or(0));
+        treino::aplicar_modo(&mut self.state);
         let w = self.state.plan.w;
 
         // dia do treino

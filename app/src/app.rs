@@ -154,6 +154,20 @@ impl PomarApp {
         }).inner
     }
 
+    /// Em janela larga, duas colunas lado a lado; em janela estreita, uma embaixo da outra.
+    pub(crate) fn duas(&mut self, ui: &mut egui::Ui, esq: impl FnOnce(&mut Self, &mut egui::Ui), dir: impl FnOnce(&mut Self, &mut egui::Ui)) {
+        if ui.available_width() >= 760.0 {
+            ui.columns(2, |c| {
+                // `vertical` desfaz o alinhamento "esticado" das colunas (botões não ocupam a largura toda)
+                c[0].vertical(|ui| esq(self, ui));
+                c[1].vertical(|ui| dir(self, ui));
+            });
+        } else {
+            esq(self, ui);
+            dir(self, ui);
+        }
+    }
+
     fn hoje(&mut self, ui: &mut egui::Ui, today: &str, hour: u32) {
         let n = dates::parse(today).unwrap_or(0);
         const SEM: [&str; 7] = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
@@ -161,6 +175,11 @@ impl PomarApp {
         ui.heading("Hoje");
         ui.label(RichText::new(format!("{}, {d:02}/{m:02}/{y}", SEM[dates::weekday(n) as usize])).weak());
 
+        let t = today.to_string();
+        self.duas(ui, |s, ui| s.hoje_esq(ui, &t, hour), |s, ui| s.hoje_dir(ui, &t));
+    }
+
+    fn hoje_esq(&mut self, ui: &mut egui::Ui, today: &str, hour: u32) {
         // próxima melhor ação
         let sug = nba::suggestions(&self.state, today, hour, &self.snoozed);
         Self::card(ui, |ui| {
@@ -210,7 +229,9 @@ impl PomarApp {
         }
 
         self.casa_no_hoje(ui, today);
+    }
 
+    fn hoje_dir(&mut self, ui: &mut egui::Ui, today: &str) {
         // água
         let ml = *self.state.water.get(today).unwrap_or(&0.0);
         let meta = self.state.goal_ml;
@@ -236,7 +257,7 @@ impl PomarApp {
         let mut set_mood = 0;
         Self::card(ui, |ui| {
             ui.label(RichText::new("Humor de hoje").strong());
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 for (i, e) in ["1 Péssimo", "2 Ruim", "3 Normal", "4 Bom", "5 Ótimo"].iter().enumerate() {
                     let sel = mood == i as i32 + 1;
                     if ui.selectable_label(sel, *e).clicked() {
@@ -284,6 +305,11 @@ impl PomarApp {
                 self.month = format!("{:04}-{:02}", t.div_euclid(12), t.rem_euclid(12) + 1);
             }
         });
+        let t = today.to_string();
+        self.duas(ui, |s, ui| s.dinheiro_esq(ui, &t), |s, ui| s.dinheiro_dir(ui));
+    }
+
+    fn dinheiro_esq(&mut self, ui: &mut egui::Ui, today: &str) {
         let month = self.month.clone();
         let bal = stats::month_balance(&self.state, &month);
         let kk = stats::kakebo(&self.state, &month);
@@ -328,6 +354,10 @@ impl PomarApp {
             }
         });
 
+    }
+
+    fn dinheiro_dir(&mut self, ui: &mut egui::Ui) {
+        let month = self.month.clone();
         let mut del: Option<String> = None;
         Self::card(ui, |ui| {
             let mut list: Vec<&Entry> = self.state.fin.iter().filter(|x| x.d.starts_with(&month)).collect();
@@ -422,24 +452,40 @@ impl eframe::App for PomarApp {
                 ui.colored_label(Color32::from_rgb(0xc0, 0x39, 0x2b), e);
             });
         }
-        egui::Panel::bottom("abas").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.columns(5, |c| {
-                    for (i, (t, n)) in [(Tab::Hoje, "Hoje"), (Tab::Treino, "Treino"), (Tab::Casa, "Casa"), (Tab::Dinheiro, "Dinheiro"), (Tab::Perfil, "Perfil")].iter().enumerate() {
-                        if c[i].selectable_label(self.tab == *t, RichText::new(*n).size(13.0)).clicked() {
-                            self.tab = *t;
-                        }
-                    }
-                });
+        egui::Panel::left("menu").resizable(false).exact_size(176.0).show(ui, |ui| {
+            ui.add_space(8.0);
+            ui.label(RichText::new("Pomar").size(24.0).strong().color(LARANJA));
+            ui.add_space(10.0);
+            let w = ui.available_width();
+            for (t, n) in [(Tab::Hoje, "Hoje"), (Tab::Treino, "Treino"), (Tab::Casa, "Casa"), (Tab::Dinheiro, "Dinheiro"), (Tab::Perfil, "Perfil")] {
+                if ui.add_sized([w, 36.0], egui::Button::selectable(self.tab == t, RichText::new(n).size(16.0))).clicked() {
+                    self.tab = t;
+                }
+            }
+            ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                ui.add_space(6.0);
+                ui.label(RichText::new(format!("versão {}", env!("CARGO_PKG_VERSION"))).weak().small());
             });
         });
         egui::CentralPanel::default().show(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
-                Tab::Hoje => self.hoje(ui, &today, hour),
-                Tab::Treino => self.treino_tab(ui, &today),
-                Tab::Casa => self.casa_tab(ui, &today),
-                Tab::Dinheiro => self.dinheiro(ui, &today),
-                Tab::Perfil => self.perfil(ui, &today),
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                // conteúdo com largura máxima, centralizado
+                let avail = ui.available_width();
+                let w = avail.min(1100.0);
+                ui.horizontal_top(|ui| {
+                    ui.add_space(((avail - w) / 2.0).max(0.0));
+                    ui.vertical(|ui| {
+                        ui.set_width(w - 12.0);
+                        match self.tab {
+                            Tab::Hoje => self.hoje(ui, &today, hour),
+                            Tab::Treino => self.treino_tab(ui, &today),
+                            Tab::Casa => self.casa_tab(ui, &today),
+                            Tab::Dinheiro => self.dinheiro(ui, &today),
+                            Tab::Perfil => self.perfil(ui, &today),
+                        }
+                        ui.add_space(16.0);
+                    });
+                });
             });
         });
         // atualiza a cada 60 s para virar o dia e reavaliar as sugestões, sem gastar CPU o resto do tempo
