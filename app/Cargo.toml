@@ -1,0 +1,11 @@
+[package]
+name = "pomar"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pomar para desktop: leve, offline, dados só no seu PC."
+
+[dependencies]
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "x11"] }
+pomar-core = { path = "../core" }
